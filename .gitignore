@@ -1,0 +1,6 @@
+
+# Ignore SQLite database files
+*.db
+
+# Ignore generated CSV datasets
+*.csv
