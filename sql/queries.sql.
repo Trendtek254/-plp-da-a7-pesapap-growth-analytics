@@ -1,1 +1,185 @@
+-- =====================================================
+-- PESAPAP GROWTH ANALYTICS
+-- SQL VALIDATION AND BUSINESS QUESTIONS
+-- =====================================================
 
+-- DATA VALIDATION
+-- Check transactions occurring before user registration.
+
+SELECT
+    COUNT(*) AS invalid_transactions
+FROM transactions AS t
+JOIN users AS u
+    ON t.user_id = u.user_id
+WHERE DATE(t.txn_date) < DATE(u.signup_date);
+
+
+-- Create a view containing valid transactions only.
+-- Original transactions are retained in the database.
+
+CREATE VIEW IF NOT EXISTS valid_transactions AS
+SELECT
+    t.txn_id,
+    t.user_id,
+    t.txn_date,
+    t.product,
+    t.amount
+FROM transactions AS t
+JOIN users AS u
+    ON t.user_id = u.user_id
+WHERE DATE(t.txn_date) >= DATE(u.signup_date);
+
+
+-- QUESTION A:
+-- How many registered customers are there in each county?
+
+SELECT
+    county,
+    COUNT(user_id) AS total_users
+FROM users
+GROUP BY county
+ORDER BY total_users DESC;
+
+
+-- QUESTION B:
+-- How many customers were acquired through each channel?
+
+SELECT
+    acquisition_channel,
+    COUNT(user_id) AS total_users
+FROM users
+GROUP BY acquisition_channel
+ORDER BY total_users DESC;
+
+
+-- QUESTION C:
+-- Which products generate the highest transaction value?
+
+SELECT
+    product,
+    COUNT(txn_id) AS total_transactions,
+    SUM(amount) AS total_transaction_value,
+    ROUND(AVG(amount), 2) AS average_transaction_value
+FROM valid_transactions
+GROUP BY product
+ORDER BY total_transaction_value DESC;
+
+
+-- QUESTION D:
+-- How does transaction performance differ by county?
+
+SELECT
+    u.county,
+    COUNT(t.txn_id) AS total_transactions,
+    SUM(t.amount) AS total_transaction_value
+FROM users AS u
+JOIN valid_transactions AS t
+    ON u.user_id = t.user_id
+GROUP BY u.county
+ORDER BY total_transaction_value DESC;
+
+
+-- QUESTION E:
+-- What are the RFM metrics for each transacting customer?
+
+SELECT
+    u.user_id,
+    MAX(t.txn_date) AS last_transaction_date,
+    CAST(
+        JULIANDAY('2026-06-14') -
+        JULIANDAY(MAX(t.txn_date))
+        AS INTEGER
+    ) AS recency,
+    COUNT(t.txn_id) AS frequency,
+    SUM(t.amount) AS monetary
+FROM users AS u
+JOIN valid_transactions AS t
+    ON u.user_id = t.user_id
+GROUP BY u.user_id;
+
+
+-- QUESTION F:
+-- How many customers transact in each month after registration?
+
+SELECT
+    u.user_id,
+    DATE(u.signup_date, 'start of month') AS cohort_month,
+    DATE(t.txn_date, 'start of month') AS activity_month
+FROM users AS u
+LEFT JOIN valid_transactions AS t
+    ON u.user_id = t.user_id;
+
+
+-- QUESTION G:
+-- How does monthly transaction value change over time?
+
+WITH monthly AS (
+    SELECT
+        DATE(txn_date, 'start of month') AS month,
+        COUNT(txn_id) AS total_transactions,
+        SUM(amount) AS transaction_value
+    FROM valid_transactions
+    GROUP BY DATE(txn_date, 'start of month')
+),
+monthly_comparison AS (
+    SELECT
+        month,
+        total_transactions,
+        transaction_value,
+        LAG(transaction_value) OVER (
+            ORDER BY month
+        ) AS previous_month_value
+    FROM monthly
+)
+SELECT
+    month,
+    total_transactions,
+    transaction_value,
+    previous_month_value,
+    ROUND(
+        100.0 * (transaction_value - previous_month_value) /
+        NULLIF(previous_month_value, 0),
+        2
+    ) AS mom_growth_percentage,
+    CASE
+        WHEN previous_month_value IS NULL THEN 'No previous month'
+        WHEN transaction_value > previous_month_value THEN 'Growth'
+        WHEN transaction_value < previous_month_value THEN 'Decline'
+        ELSE 'No change'
+    END AS performance_status
+FROM monthly_comparison
+ORDER BY month;
+
+
+-- QUESTION H:
+-- How does the number of monthly active customers change?
+
+WITH monthly_activity AS (
+    SELECT
+        DATE(txn_date, 'start of month') AS month,
+        COUNT(DISTINCT user_id) AS active_customers
+    FROM valid_transactions
+    GROUP BY DATE(txn_date, 'start of month')
+),
+customer_comparison AS (
+    SELECT
+        month,
+        active_customers,
+        LAG(active_customers) OVER (
+            ORDER BY month
+        ) AS previous_month_customers
+    FROM monthly_activity
+)
+SELECT
+    month,
+    active_customers,
+    previous_month_customers,
+    active_customers - previous_month_customers AS customer_change,
+    CASE
+        WHEN previous_month_customers IS NULL THEN 'No previous month'
+        WHEN active_customers > previous_month_customers THEN 'Growth'
+        WHEN active_customers < previous_month_customers THEN 'Decline'
+        ELSE 'No change'
+    END AS customer_status
+FROM customer_comparison
+ORDER BY month;
