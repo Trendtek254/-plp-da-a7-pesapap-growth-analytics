@@ -1,6 +1,15 @@
 
-# Ignore SQLite database files
+# SQLite database
 *.db
 
-# Ignore generated CSV datasets
-*.csv
+# Generated datasets
+users.csv
+transactions.csv
+experiment.csv
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
